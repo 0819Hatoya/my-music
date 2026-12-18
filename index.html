@@ -1479,15 +1479,24 @@ var origQ=[];
 function playQueue(ids,i){origQ=ids.slice();Q=ids.slice();qi=i;if(S.shuffle)shuffleRest();load(true)}
 function shuffleRest(){var c=Q[qi],rest=Q.filter(function(x,j){return j!==qi});for(var i=rest.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=rest[i];rest[i]=rest[j];rest[j]=t}Q=[c].concat(rest);qi=0}
 function setShuffle(v){S.shuffle=v;saveS();if(qi<0){ctl();return}var c=Q[qi];if(v){shuffleRest()}else if(origQ.length){Q=origQ.filter(function(id){return byId(id)});qi=Math.max(0,Q.indexOf(c))}ctl();renderPlayer(false);renderQueue()}
-function load(auto){var s=cur();if(!s)return;var tok=++loadTok;counted=false;meta(s);renderPlayer(true);ui();if($('qs').classList.contains('open'))renderQueue();
+/* 次の曲を先に用意しておく。曲が終わった瞬間に同期で切り替えるため（画面オフ中に非同期の読み込みを挟むとiPhoneに止められる） */
+var pre={id:null,url:''};
+function useUrl(u){var o=curUrl;curUrl=u;au.src=u;applyGain();if(o&&o!==u)try{URL.revokeObjectURL(o)}catch(e){}}
+function nextId(){if(S.repeat==='one')return null;var n=qi+1;if(n<Q.length)return Q[n];if(S.repeat==='all'&&Q.length>1)return Q[0];return null}
+function dropPre(){if(pre.url)try{URL.revokeObjectURL(pre.url)}catch(e){}pre.id=null;pre.url=''}
+function preload(){var id=nextId();if(!id){if(pre.id)dropPre();return}if(pre.id===id)return;dropPre();pre.id=id;
+ get('files',id).then(function(f){if(pre.id!==id||pre.url)return;if(!f||!(f.buf||f.blob)||(f.buf&&f.buf.byteLength>150e6))return;if(nextId()!==id)return;pre.url=URL.createObjectURL(f.buf?new Blob([f.buf],{type:f.type||'audio/mp4'}):f.blob)})}
+function load(auto){var s=cur();if(!s)return;var tok=++loadTok;counted=false;
+ if(pre.id===s.id&&pre.url){var u=pre.url;pre.id=null;pre.url='';useUrl(u);if(auto)play();else playing=false;meta(s);renderPlayer(true);ui();if($('qs').classList.contains('open'))renderQueue();preload();return}
+ meta(s);renderPlayer(true);ui();if($('qs').classList.contains('open'))renderQueue();
  get('files',s.id).then(function(f){if(tok!==loadTok)return;if(!f||!(f.buf||f.blob)){playing=false;ui();shakeEl(mainEl()||$('dock'));MY.notice('このSafariに音なし');setTimeout(function(){MY.notice('＋から同じ動画を選択で復元')},2600);return}
-  if(curUrl)try{URL.revokeObjectURL(curUrl)}catch(e){}curUrl=URL.createObjectURL(f.buf?new Blob([f.buf],{type:f.type||'audio/mp4'}):f.blob);au.src=curUrl;applyGain();
-  if(auto)play();else{playing=false;ui()}})}
+  useUrl(URL.createObjectURL(f.buf?new Blob([f.buf],{type:f.type||'audio/mp4'}):f.blob));
+  if(auto)play();else{playing=false;ui()}preload()})}
 function applyGain(){var s=cur();try{au.volume=S.norm&&s&&s.gain?Math.min(1,s.gain):1}catch(e){}}
 function play(){if(!cur()||!au.src)return;var p=au.play();playing=true;ui();setState();if(p&&p.catch)p.catch(function(){playing=false;ui();setState()})}
 function pause(){au.pause();playing=false;ui();setState()}
 function toggle(){if(!au.src&&cur()){load(true);return}playing?pause():play()}
-au.addEventListener('timeupdate',function(){var s=cur();if(!s)return;if(!counted&&au.currentTime>30){counted=true;s.plays=(s.plays||0)+1;s.last=Date.now();saveSong(s)}tick()});
+au.addEventListener('timeupdate',function(){var s=cur();if(!s)return;if(pre.id!==nextId())preload();if(!counted&&au.currentTime>30){counted=true;s.plays=(s.plays||0)+1;s.last=Date.now();saveSong(s)}tick()});
 au.addEventListener('loadedmetadata',function(){var s=cur();if(s&&isFinite(au.duration)&&(!s.dur||Math.abs(s.dur-au.duration)>1)){s.dur=au.duration;saveSong(s)}tick()});
 au.addEventListener('ended',function(){var s=cur();if(s&&!counted){s.plays=(s.plays||0)+1;saveSong(s)}
  if(S.repeat==='one'){counted=false;seek(0);play();return}
@@ -1543,7 +1552,7 @@ function renderPlayer(force){var s=cur();if(!s)return;if(!force&&!pl.classList.c
 function mainEl(){return row.querySelector('.cj[data-k="0"]')}
 function paintMain(r){var m=mainEl();if(!m)return;var t=m.querySelector('.lay.col');if(t)t.style.clipPath='inset(0 '+(100-r*100).toFixed(2)+'% 0 0)';var ln=m.querySelector('.ln');ln.style.left=(r*100)+'%';ln.style.opacity=r>.003&&r<.997?1:0}
 function carGo(dir){var n=qi+dir;if(n<0||n>=Q.length||busy)return false;
- if(!pl.classList.contains('open')){qi=n;load(true);return true}
+ if(!pl.classList.contains('open')||document.hidden){qi=n;load(true);return true}
  busy=true;cars.forEach(function(e){var k=+e.dataset.k-dir;e.classList.add('an');place(e,slot(Math.max(-2,Math.min(2,k))),0);if(Math.abs(k)>2)e.style.opacity=0});
  pl.style.setProperty('--pc',colorOf(byId(Q[n])));
  setTimeout(function(){busy=false;qi=n;load(true)},520);return true}
